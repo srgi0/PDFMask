@@ -1,0 +1,650 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MaskPDF — Cobrir Respostas</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Syne:wght@400;500;700;800&display=swap');
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#0f0f0f;--surface:#1a1a1a;--surface2:#222;
+  --border:#2e2e2e;--border2:#404040;
+  --text:#e8e8e0;--muted:#777;
+  --accent:#f5a623;--accent-dim:rgba(245,166,35,0.15);
+  --danger:#e05555;--success:#4caf7d;--radius:6px;
+}
+body{background:var(--bg);color:var(--text);font-family:'Syne',sans-serif;font-size:14px;height:100vh;display:flex;flex-direction:column;overflow:hidden}
+header{display:flex;align-items:center;gap:14px;padding:0 18px;height:52px;border-bottom:1px solid var(--border);background:var(--surface);flex-shrink:0;z-index:10}
+.logo{font-size:15px;font-weight:800;letter-spacing:-0.02em;color:var(--accent);white-space:nowrap}
+.logo span{color:var(--text)}
+.sep{width:1px;height:24px;background:var(--border)}
+.btn{display:flex;align-items:center;gap:6px;padding:6px 12px;border-radius:var(--radius);border:1px solid var(--border2);background:transparent;color:var(--text);font-family:'Syne',sans-serif;font-size:13px;font-weight:500;cursor:pointer;transition:background .15s,border-color .15s,color .15s;white-space:nowrap}
+.btn:hover{background:var(--surface2)}
+.btn.primary{background:var(--accent);color:#000;border-color:var(--accent)}
+.btn.primary:hover{background:#e09510}
+.btn.active{background:var(--accent-dim);border-color:var(--accent);color:var(--accent)}
+.btn.danger-btn{border-color:var(--danger);color:var(--danger)}
+.btn.danger-btn:hover{background:rgba(224,85,85,.12)}
+.btn:disabled{opacity:.35;cursor:not-allowed}
+.mode-group{display:flex;gap:4px;background:var(--bg);border:1px solid var(--border);border-radius:var(--radius);padding:3px}
+.mode-group .btn{border:none;padding:5px 10px;font-size:12px;border-radius:4px}
+.mode-group .btn.active{background:var(--accent);color:#000}
+.mode-group .btn:hover:not(.active){background:var(--surface2)}
+.page-ctrl{display:flex;align-items:center;gap:8px;font-size:12px;font-family:'JetBrains Mono',monospace;color:var(--muted)}
+.page-ctrl input{width:44px;background:var(--bg);border:1px solid var(--border);border-radius:4px;color:var(--text);font-family:'JetBrains Mono',monospace;font-size:12px;text-align:center;padding:4px 6px}
+.page-ctrl input:focus{outline:none;border-color:var(--accent)}
+.zoom-ctrl{display:flex;align-items:center;gap:4px;font-size:12px;font-family:'JetBrains Mono',monospace;color:var(--muted)}
+.zoom-val{min-width:36px;text-align:center;color:var(--text)}
+header .spacer{flex:1}
+main{flex:1;overflow:auto;display:flex;flex-direction:column;align-items:center;background:var(--bg);padding:24px 0 40px}
+#drop-zone{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;width:100%;text-align:center;padding:40px}
+#drop-zone.hidden{display:none}
+.drop-icon{width:72px;height:72px;border:2px dashed var(--border2);border-radius:12px;display:flex;align-items:center;justify-content:center;color:var(--muted);transition:border-color .2s,color .2s}
+#drop-zone.drag-over .drop-icon{border-color:var(--accent);color:var(--accent)}
+.drop-title{font-size:22px;font-weight:700;letter-spacing:-0.02em}
+.drop-sub{font-size:13px;color:var(--muted);max-width:340px;line-height:1.7}
+#canvas-wrap{position:relative;display:none;user-select:none}
+#canvas-wrap.visible{display:inline-block}
+#pdf-canvas{display:block;background:#fff}
+#overlay-canvas{position:absolute;top:0;left:0}
+.export-wrap{position:relative}
+.export-menu{position:absolute;top:calc(100% + 6px);right:0;background:var(--surface);border:1px solid var(--border2);border-radius:8px;padding:6px;min-width:250px;box-shadow:0 8px 32px rgba(0,0,0,.65);display:none;z-index:200;flex-direction:column;gap:2px}
+.export-menu.open{display:flex}
+.em-item{display:flex;align-items:flex-start;gap:10px;padding:10px 12px;border-radius:6px;cursor:pointer;transition:background .12s;border:none;background:transparent;text-align:left;width:100%;color:var(--text);font-family:'Syne',sans-serif}
+.em-item:hover{background:var(--surface2)}
+.em-icon{width:32px;height:32px;border-radius:6px;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.em-icon.s{background:rgba(224,85,85,.18);color:var(--danger)}
+.em-icon.o{background:rgba(76,175,125,.18);color:var(--success)}
+.em-icon.m{background:var(--accent-dim);color:var(--accent)}
+.em-text{display:flex;flex-direction:column;gap:2px}
+.em-title{font-size:13px;font-weight:600}
+.em-desc{font-size:11px;color:var(--muted);line-height:1.5}
+.em-sep{height:1px;background:var(--border);margin:4px 0}
+#progress{position:fixed;inset:0;background:rgba(0,0,0,.75);display:none;align-items:center;justify-content:center;z-index:500}
+#progress.show{display:flex}
+.prog-box{background:var(--surface);border:1px solid var(--border2);border-radius:10px;padding:28px 36px;text-align:center;min-width:280px}
+.prog-title{font-size:15px;font-weight:700;margin-bottom:4px}
+.prog-sub{font-size:12px;color:var(--muted)}
+.prog-bar-wrap{margin-top:16px;height:4px;background:var(--border);border-radius:2px;overflow:hidden}
+.prog-bar{height:4px;background:var(--accent);border-radius:2px;width:0;transition:width .25s}
+.hint-bar{position:fixed;bottom:0;left:0;right:0;height:30px;background:var(--surface);border-top:1px solid var(--border);display:flex;align-items:center;padding:0 20px;font-size:11px;font-family:'JetBrains Mono',monospace;color:var(--muted);z-index:20}
+kbd{background:var(--surface2);border:1px solid var(--border2);border-radius:3px;padding:1px 5px;font-family:'JetBrains Mono',monospace;font-size:10px;color:var(--text)}
+.toast{position:fixed;bottom:46px;left:50%;transform:translateX(-50%) translateY(10px);background:var(--surface);border:1px solid var(--border2);color:var(--text);font-size:12px;font-family:'JetBrains Mono',monospace;padding:7px 16px;border-radius:20px;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;z-index:300;white-space:nowrap}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+#file-input{display:none}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">MASK<span>PDF</span></div>
+  <div class="sep"></div>
+  <button class="btn primary" id="open-btn">
+    <svg width="13" height="13" viewBox="0 0 16 16" fill="none"><path d="M2 4a1 1 0 0 1 1-1h4l2 2h4a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V4z" stroke="currentColor" stroke-width="1.5" fill="none"/></svg>
+    Abrir PDF
+  </button>
+  <input type="file" id="file-input" accept=".pdf">
+  <div class="sep"></div>
+  <div class="mode-group" id="mode-group">
+    <button class="btn active" data-mode="view">
+      <svg width="13" height="13" viewBox="0 0 16 16" fill="none"><path d="M8 3C4 3 1 8 1 8s3 5 7 5 7-5 7-5-3-5-7-5z" stroke="currentColor" stroke-width="1.5" fill="none"/><circle cx="8" cy="8" r="2" stroke="currentColor" stroke-width="1.5"/></svg>
+      Revelar
+    </button>
+    <button class="btn" data-mode="draw">
+      <svg width="13" height="13" viewBox="0 0 16 16" fill="none"><rect x="2" y="2" width="12" height="12" rx="2" stroke="currentColor" stroke-width="1.5" stroke-dasharray="3 2"/></svg>
+      Cobrir
+    </button>
+  </div>
+  <div class="sep"></div>
+  <div class="page-ctrl" id="page-ctrl" style="display:none">
+    <button class="btn" id="prev-btn" style="padding:5px 8px">‹</button>
+    <input type="number" id="page-input" min="1" value="1">
+    <span>/ <span id="page-count">1</span></span>
+    <button class="btn" id="next-btn" style="padding:5px 8px">›</button>
+  </div>
+  <div class="sep" id="zoom-sep" style="display:none"></div>
+  <div class="zoom-ctrl" id="zoom-ctrl" style="display:none">
+    <button class="btn" id="zoom-out" style="padding:5px 9px;font-size:16px;line-height:1">−</button>
+    <span class="zoom-val" id="zoom-val">100%</span>
+    <button class="btn" id="zoom-in" style="padding:5px 9px;font-size:16px;line-height:1">+</button>
+  </div>
+  <div class="spacer"></div>
+  <button class="btn danger-btn" id="clear-btn" style="display:none">
+    <svg width="13" height="13" viewBox="0 0 16 16" fill="none"><path d="M3 4h10M6 4V3h4v1M5 4l1 9h4l1-9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    Limpar página
+  </button>
+  <div class="export-wrap" id="export-wrap" style="display:none">
+    <button class="btn" id="export-btn">
+      <svg width="13" height="13" viewBox="0 0 16 16" fill="none"><path d="M3 2h7l3 3v9H3V2z" stroke="currentColor" stroke-width="1.5" fill="none"/><path d="M8 7v5M6 10l2 2 2-2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      Exportar PDF
+      <svg width="9" height="9" viewBox="0 0 9 9" fill="none"><path d="M1.5 3l3 3 3-3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+    </button>
+    <div class="export-menu" id="export-menu">
+      <button class="em-item" id="exp-static">
+        <div class="em-icon s"><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><rect x="1" y="1" width="12" height="12" rx="2" fill="currentColor"/></svg></div>
+        <div class="em-text">
+          <div class="em-title">Estático — qualquer leitor</div>
+          <div class="em-desc">Respostas cobertas com retângulos permanentes. Sem toggle. Funciona em todo leitor.</div>
+        </div>
+      </button>
+      <div class="em-sep"></div>
+      <button class="em-item" id="exp-ocg">
+        <div class="em-icon o"><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><rect x="1" y="1" width="12" height="12" rx="2" stroke="currentColor" stroke-width="1.5" fill="none"/><path d="M4 7h6M7 4v6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></div>
+        <div class="em-text">
+          <div class="em-title">Camadas OCG — Adobe / Foxit / Chrome</div>
+          <div class="em-desc">Máscaras em camada opcional. Toggle via painel "Camadas" no leitor. Funciona em leitores com suporte a OCG.</div>
+        </div>
+      </button>
+      <div class="em-sep"></div>
+      <button class="em-item" id="exp-maskpdf">
+        <div class="em-icon m"><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><circle cx="7" cy="7" r="5.5" stroke="currentColor" stroke-width="1.3"/><circle cx="4.5" cy="5.5" r="1" fill="currentColor"/><circle cx="9.5" cy="5.5" r="1" fill="currentColor"/><path d="M4.5 9s.8 1.5 2.5 1.5S9.5 9 9.5 9" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg></div>
+        <div class="em-text">
+          <div class="em-title">MaskPDF Interativo — reabrir aqui</div>
+          <div class="em-desc">Máscaras salvas nos metadados do PDF. Clique para revelar/cobrir ao reabrir no MaskPDF.</div>
+        </div>
+      </button>
+    </div>
+  </div>
+</header>
+
+<main>
+  <div id="drop-zone">
+    <div class="drop-icon">
+      <svg width="32" height="32" viewBox="0 0 32 32" fill="none"><path d="M8 28h16a2 2 0 0 0 2-2V10l-6-6H8a2 2 0 0 0-2 2v20a2 2 0 0 0 2 2z" stroke="currentColor" stroke-width="1.5" fill="none"/><path d="M18 4v6h6M12 18h8M12 22h5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+    </div>
+    <div class="drop-title">Abra um PDF para começar</div>
+    <div class="drop-sub">Arraste um PDF aqui ou clique em <strong>Abrir PDF</strong>.<br>PDFs exportados pelo MaskPDF restauram as máscaras automaticamente.</div>
+    <button class="btn primary" onclick="document.getElementById('file-input').click()" style="margin-top:8px">Escolher arquivo</button>
+  </div>
+  <div id="canvas-wrap">
+    <canvas id="pdf-canvas"></canvas>
+    <canvas id="overlay-canvas"></canvas>
+  </div>
+</main>
+
+<div class="hint-bar" id="hint-bar" style="display:none">
+  <kbd>D</kbd>&nbsp;cobrir &nbsp; <kbd>V</kbd>&nbsp;revelar &nbsp; <kbd>←→</kbd>&nbsp;páginas &nbsp; <kbd>+−</kbd>&nbsp;zoom &nbsp;&nbsp; clique na máscara para revelar/esconder
+</div>
+
+<div class="toast" id="toast"></div>
+
+<div id="progress">
+  <div class="prog-box">
+    <div class="prog-title" id="prog-title">Gerando PDF…</div>
+    <div class="prog-sub" id="prog-sub">Aguarde</div>
+    <div class="prog-bar-wrap"><div class="prog-bar" id="prog-bar"></div></div>
+  </div>
+</div>
+
+<script>
+pdfjsLib.GlobalWorkerOptions.workerSrc =
+  'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+/* ── State ── */
+let pdfDoc = null, pageNum = 1, scale = 1.5, editMode = 'view';
+let pdfBytes = null; // Uint8Array of original file
+
+/*
+  Masks are stored in PDF coordinate space (points), y measured from
+  the TOP of the page.  Canvas coords = PDF coords * scale.
+  hidden=false → block is visible (covering answer)
+  hidden=true  → block removed (answer showing, dashed outline only)
+*/
+const masks = {};  // { pageNum: [{x,y,w,h,hidden}] }
+
+/* ── DOM ── */
+const pdfCanvas     = document.getElementById('pdf-canvas');
+const overlayCanvas = document.getElementById('overlay-canvas');
+const ctx  = pdfCanvas.getContext('2d');
+const octx = overlayCanvas.getContext('2d');
+const canvasWrap = document.getElementById('canvas-wrap');
+const dropZone   = document.getElementById('drop-zone');
+const fileInput  = document.getElementById('file-input');
+const pageInput  = document.getElementById('page-input');
+const zoomVal    = document.getElementById('zoom-val');
+const toast      = document.getElementById('toast');
+
+/* ── Coordinate helpers ── */
+function getPageMasks(p) {
+  p = p ?? pageNum;
+  if (!masks[p]) masks[p] = [];
+  return masks[p];
+}
+// canvas → PDF
+const toPDF = (cx, cy, cw, ch) =>
+  ({ x: cx/scale, y: cy/scale, w: cw/scale, h: ch/scale });
+// PDF → canvas
+const toCanvas = m =>
+  ({ x: m.x*scale, y: m.y*scale, w: m.w*scale, h: m.h*scale });
+const hitTest = (mx, my, m) => {
+  const c = toCanvas(m);
+  return mx >= c.x && mx <= c.x+c.w && my >= c.y && my <= c.y+c.h;
+};
+
+/* ── Overlay draw ── */
+function drawOverlay() {
+  const W = overlayCanvas.width, H = overlayCanvas.height;
+  octx.clearRect(0, 0, W, H);
+  getPageMasks().forEach(m => {
+    const {x, y, w, h} = toCanvas(m);
+    if (!m.hidden) {
+      octx.fillStyle = 'rgba(16,16,16,0.97)';
+      octx.fillRect(x, y, w, h);
+      octx.strokeStyle = 'rgba(245,166,35,0.38)';
+      octx.lineWidth = 1.5;
+      octx.strokeRect(x+.5, y+.5, w-1, h-1);
+      if (w > 80 && h > 24) {
+        octx.fillStyle = 'rgba(245,166,35,0.6)';
+        octx.font = '500 11px "JetBrains Mono",monospace';
+        octx.textAlign = 'center';
+        octx.textBaseline = 'middle';
+        octx.fillText('● clique para revelar', x+w/2, y+h/2);
+      } else if (w > 18 && h > 14) {
+        octx.fillStyle = 'rgba(245,166,35,0.6)';
+        octx.font = '500 10px "JetBrains Mono",monospace';
+        octx.textAlign = 'center';
+        octx.textBaseline = 'middle';
+        octx.fillText('●', x+w/2, y+h/2);
+      }
+    } else {
+      octx.strokeStyle = 'rgba(245,166,35,0.35)';
+      octx.lineWidth = 1;
+      octx.setLineDash([5,4]);
+      octx.strokeRect(x+1, y+1, w-2, h-2);
+      octx.setLineDash([]);
+      octx.fillStyle = 'rgba(245,166,35,0.04)';
+      octx.fillRect(x+1, y+1, w-2, h-2);
+    }
+  });
+}
+
+/* ── Render page ── */
+async function renderPage(n) {
+  const page = await pdfDoc.getPage(n);
+  const vp = page.getViewport({ scale });
+  pdfCanvas.width = overlayCanvas.width = vp.width;
+  pdfCanvas.height = overlayCanvas.height = vp.height;
+  await page.render({ canvasContext: ctx, viewport: vp }).promise;
+  drawOverlay();
+}
+
+/* ── Load PDF ── */
+async function loadPdf(file) {
+  const ab = await file.arrayBuffer();
+  pdfBytes = new Uint8Array(ab);
+  pdfDoc = await pdfjsLib.getDocument({ data: pdfBytes.slice() }).promise;
+
+  await tryRestoreMasks();
+
+  pageNum = 1;
+  pageInput.value = 1;
+  document.getElementById('page-count').textContent = pdfDoc.numPages;
+  ['page-ctrl','zoom-sep','zoom-ctrl','clear-btn','export-wrap'].forEach(id =>
+    document.getElementById(id).style.display = '');
+  document.getElementById('hint-bar').style.display = '';
+  dropZone.classList.add('hidden');
+  canvasWrap.classList.add('visible');
+  await renderPage(1);
+  showToast('PDF carregado — ' + pdfDoc.numPages + ' páginas');
+}
+
+/* Detect MaskPDF metadata and restore masks */
+async function tryRestoreMasks() {
+  try {
+    const { PDFDocument, PDFName, PDFString } = PDFLib;
+    const doc = await PDFDocument.load(pdfBytes, { ignoreEncryption: true });
+    const val = doc.getInfoDict().lookupMaybe(PDFName.of('MaskPDFData'), PDFString);
+    if (!val) return;
+    const data = JSON.parse(val.asString());
+    // Merge with integer keys
+    for (const [k, v] of Object.entries(data)) masks[parseInt(k)] = v;
+    showToast('✓ Máscaras anteriores restauradas');
+  } catch(_) { /* no metadata or invalid */ }
+}
+
+fileInput.addEventListener('change', e => e.target.files[0] && loadPdf(e.target.files[0]));
+document.getElementById('open-btn').addEventListener('click', () => fileInput.click());
+['dragover','drop'].forEach(ev =>
+  document.body.addEventListener(ev, e => e.preventDefault()));
+dropZone.addEventListener('dragover', () => dropZone.classList.add('drag-over'));
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-over'));
+dropZone.addEventListener('drop', e => {
+  dropZone.classList.remove('drag-over');
+  if (e.dataTransfer.files[0]) loadPdf(e.dataTransfer.files[0]);
+});
+document.body.addEventListener('drop', e => {
+  if (e.dataTransfer.files[0]?.type === 'application/pdf') loadPdf(e.dataTransfer.files[0]);
+});
+
+/* ── Navigation ── */
+document.getElementById('prev-btn').addEventListener('click', () => goPage(pageNum-1));
+document.getElementById('next-btn').addEventListener('click', () => goPage(pageNum+1));
+pageInput.addEventListener('change', () => goPage(parseInt(pageInput.value)));
+
+async function goPage(n) {
+  if (!pdfDoc) return;
+  pageNum = Math.max(1, Math.min(pdfDoc.numPages, n));
+  pageInput.value = pageNum;
+  await renderPage(pageNum);
+}
+
+document.getElementById('zoom-in').addEventListener('click', () => changeZoom(+0.25));
+document.getElementById('zoom-out').addEventListener('click', () => changeZoom(-0.25));
+async function changeZoom(d) {
+  scale = Math.max(0.5, Math.min(4, scale + d));
+  zoomVal.textContent = Math.round(scale/1.5*100) + '%';
+  if (pdfDoc) await renderPage(pageNum);
+}
+
+/* ── Mode ── */
+document.getElementById('mode-group').addEventListener('click', e => {
+  const btn = e.target.closest('[data-mode]');
+  if (!btn) return;
+  editMode = btn.dataset.mode;
+  document.querySelectorAll('#mode-group .btn').forEach(b =>
+    b.classList.toggle('active', b === btn));
+  overlayCanvas.style.cursor = editMode === 'draw' ? 'crosshair' : 'default';
+});
+
+document.getElementById('clear-btn').addEventListener('click', () => {
+  masks[pageNum] = [];
+  drawOverlay();
+  showToast('Máscaras da página removidas');
+});
+
+/* ── Export dropdown ── */
+const exportMenu = document.getElementById('export-menu');
+document.getElementById('export-btn').addEventListener('click', e => {
+  e.stopPropagation();
+  exportMenu.classList.toggle('open');
+});
+document.addEventListener('click', () => exportMenu.classList.remove('open'));
+exportMenu.addEventListener('click', e => e.stopPropagation());
+document.getElementById('exp-static').addEventListener('click', () => exportPdf('static'));
+document.getElementById('exp-ocg').addEventListener('click', () => exportPdf('ocg'));
+document.getElementById('exp-maskpdf').addEventListener('click', () => exportPdf('maskpdf'));
+
+/* ── Drawing ── */
+let drawing = false, startX, startY;
+
+overlayCanvas.addEventListener('mousedown', e => {
+  if (!pdfDoc) return;
+  const r = overlayCanvas.getBoundingClientRect();
+  const mx = e.clientX - r.left, my = e.clientY - r.top;
+  if (editMode === 'draw') {
+    drawing = true; startX = mx; startY = my;
+  } else {
+    const hit = [...getPageMasks()].reverse().find(m => hitTest(mx, my, m));
+    if (hit) {
+      hit.hidden = !hit.hidden;
+      drawOverlay();
+      showToast(hit.hidden ? 'Resposta revelada' : 'Resposta ocultada');
+    }
+  }
+});
+
+overlayCanvas.addEventListener('mousemove', e => {
+  const r = overlayCanvas.getBoundingClientRect();
+  const mx = e.clientX - r.left, my = e.clientY - r.top;
+  if (!drawing) {
+    if (editMode === 'view')
+      overlayCanvas.style.cursor =
+        getPageMasks().some(m => hitTest(mx, my, m)) ? 'pointer' : 'default';
+    return;
+  }
+  drawOverlay();
+  const dx = mx-startX, dy = my-startY;
+  octx.strokeStyle = '#f5a623'; octx.lineWidth = 2;
+  octx.setLineDash([6,3]);
+  octx.strokeRect(startX, startY, dx, dy);
+  octx.fillStyle = 'rgba(245,166,35,0.08)';
+  octx.fillRect(startX, startY, dx, dy);
+  octx.setLineDash([]);
+});
+
+overlayCanvas.addEventListener('mouseup', e => {
+  if (!drawing) return;
+  drawing = false;
+  const r = overlayCanvas.getBoundingClientRect();
+  const ex = e.clientX-r.left, ey = e.clientY-r.top;
+  const cx = Math.min(startX,ex), cy = Math.min(startY,ey);
+  const cw = Math.abs(ex-startX), ch = Math.abs(ey-startY);
+  if (cw > 5 && ch > 5) {
+    const m = toPDF(cx, cy, cw, ch);
+    m.hidden = false;
+    getPageMasks().push(m);
+    showToast('Máscara criada — clique para revelar');
+  }
+  drawOverlay();
+});
+
+overlayCanvas.addEventListener('mouseleave', () => {
+  if (drawing) { drawing = false; drawOverlay(); }
+});
+
+/* ── Keyboard ── */
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT') return;
+  if (e.key==='d'||e.key==='D') document.querySelector('[data-mode="draw"]').click();
+  if (e.key==='v'||e.key==='V') document.querySelector('[data-mode="view"]').click();
+  if (e.key==='ArrowLeft')  goPage(pageNum-1);
+  if (e.key==='ArrowRight') goPage(pageNum+1);
+  if (e.key==='+'||e.key==='=') changeZoom(+0.25);
+  if (e.key==='-') changeZoom(-0.25);
+});
+
+/* ── Toast ── */
+let _tt;
+function showToast(msg) {
+  toast.textContent = msg;
+  toast.classList.add('show');
+  clearTimeout(_tt);
+  _tt = setTimeout(() => toast.classList.remove('show'), 3000);
+}
+
+/* ── Progress ── */
+function prog(title, sub, pct) {
+  document.getElementById('prog-title').textContent = title;
+  document.getElementById('prog-sub').textContent = sub;
+  document.getElementById('prog-bar').style.width = pct + '%';
+  document.getElementById('progress').classList.toggle('show', pct < 100);
+}
+
+/* ── Download helper ── */
+function dl(bytes, name) {
+  const blob = new Blob([bytes], { type: 'application/pdf' });
+  const a = Object.assign(document.createElement('a'),
+    { href: URL.createObjectURL(blob), download: name });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+
+/* ════════════════════════════════════════════
+   PDF EXPORT
+   All masks are stored with y from page TOP.
+   pdf-lib uses y from page BOTTOM, so we flip:
+   pdfY_bottom = pageHeight - maskY_top - maskH
+   ════════════════════════════════════════════ */
+
+async function exportPdf(exportMode) {
+  exportMenu.classList.remove('open');
+  if (!pdfBytes) return;
+  const hasMasks = Object.values(masks).some(a => a.length > 0);
+  if (!hasMasks) { showToast('Nenhuma máscara para exportar'); return; }
+
+  const { PDFDocument, PDFName, PDFString, PDFNumber, PDFRawStream } = PDFLib;
+
+  /* ──────────────────────────────────────────
+     MODE 1 — STATIC
+     Burns filled rectangles directly into each
+     page's content stream. Permanent, universal.
+     ────────────────────────────────────────── */
+  if (exportMode === 'static') {
+    prog('Gerando PDF Estático…', 'Preparando', 5);
+    const doc = await PDFDocument.load(pdfBytes);
+    const pages = doc.getPages();
+    const entries = Object.entries(masks).filter(([,a]) => a.some(m => !m.hidden));
+    let i = 0;
+    for (const [ps, pm] of entries) {
+      const pn = parseInt(ps);
+      const page = pages[pn-1];
+      if (!page) continue;
+      const { height: pH } = page.getSize();
+      for (const m of pm) {
+        if (m.hidden) continue;
+        page.drawRectangle({
+          x: m.x, y: pH - m.y - m.h,
+          width: m.w, height: m.h,
+          color: PDFLib.rgb(0.07, 0.07, 0.07),
+        });
+      }
+      prog('Gerando PDF Estático…', `Página ${pn}`, 5 + (++i/entries.length)*85);
+    }
+    prog('Salvando…', '', 95);
+    dl(await doc.save(), 'estudo-coberto.pdf');
+    prog('', '', 100);
+    showToast('PDF Estático exportado');
+    return;
+  }
+
+  /* ──────────────────────────────────────────
+     MODE 2 — OCG (Optional Content Groups)
+     Each mask becomes a Stamp annotation with
+     a solid-fill appearance stream, referenced
+     to a shared OCG ("Gabaritos").
+     The viewer's Layers panel can toggle it.
+     Supported: Adobe Reader, Foxit, Chrome
+     (PDF.js), Firefox, Okular, PDF-XChange.
+     ────────────────────────────────────────── */
+  if (exportMode === 'ocg') {
+    prog('Gerando PDF com Camadas…', 'Criando OCG', 5);
+    const doc = await PDFDocument.load(pdfBytes);
+    const pages = doc.getPages();
+
+    // Create Optional Content Group
+    const ocgRef = doc.context.nextRef();
+    doc.context.assign(ocgRef, doc.context.obj({
+      Type: PDFName.of('OCG'),
+      Name: PDFString.of('Gabaritos'),
+      Usage: doc.context.obj({
+        Print: doc.context.obj({ PrintState: PDFName.of('ON') }),
+        View:  doc.context.obj({ ViewState:  PDFName.of('ON') }),
+      }),
+    }));
+
+    // Catalog OCProperties — layer starts ON (covering answers)
+    doc.catalog.set(PDFName.of('OCProperties'), doc.context.obj({
+      OCGs: doc.context.obj([ocgRef]),
+      D: doc.context.obj({
+        BaseState: PDFName.of('OFF'),
+        ON: doc.context.obj([ocgRef]),
+        Order: doc.context.obj([PDFString.of('Gabaritos'), ocgRef]),
+        RBGroups: doc.context.obj([]),
+        AS: doc.context.obj([
+          doc.context.obj({
+            Event: PDFName.of('View'),
+            OCGs: doc.context.obj([ocgRef]),
+            Category: doc.context.obj([PDFName.of('View')]),
+          }),
+          doc.context.obj({
+            Event: PDFName.of('Print'),
+            OCGs: doc.context.obj([ocgRef]),
+            Category: doc.context.obj([PDFName.of('Print')]),
+          }),
+        ]),
+      }),
+    }));
+
+    prog('Gerando PDF com Camadas…', 'Adicionando máscaras', 20);
+    const entries = Object.entries(masks).filter(([,a]) => a.length > 0);
+    let i = 0;
+
+    for (const [ps, pm] of entries) {
+      const pn = parseInt(ps);
+      const page = pages[pn-1];
+      if (!page) continue;
+      const { height: pH } = page.getSize();
+
+      // Get or create page Annots array
+      let annotsArr = page.node.lookupMaybe(PDFName.of('Annots'), PDFLib.PDFArray);
+      if (!annotsArr) {
+        annotsArr = doc.context.obj([]);
+        const ref = doc.context.nextRef();
+        doc.context.assign(ref, annotsArr);
+        page.node.set(PDFName.of('Annots'), ref);
+      }
+
+      for (const m of pm) {
+        const pdfX = m.x;
+        const pdfY = pH - m.y - m.h;   // flip to bottom-origin
+        const pdfW = m.w;
+        const pdfH = m.h;
+
+        // Build Form XObject (solid dark fill)
+        const src = `q\n0.07 0.07 0.07 rg\n0 0 ${pdfW.toFixed(3)} ${pdfH.toFixed(3)} re\nf\nQ\n`;
+        const apDict = doc.context.obj({
+          Type: PDFName.of('XObject'),
+          Subtype: PDFName.of('Form'),
+          BBox: doc.context.obj([0, 0, pdfW, pdfH]),
+          Resources: doc.context.obj({}),
+        });
+        const apStream = PDFRawStream.of(apDict, new TextEncoder().encode(src));
+        const apRef = doc.context.nextRef();
+        doc.context.assign(apRef, apStream);
+
+        // Stamp annotation: uses the AP stream, hidden/shown by OCG
+        const annotObj = doc.context.obj({
+          Type: PDFName.of('Annot'),
+          Subtype: PDFName.of('Stamp'),
+          Rect: doc.context.obj([pdfX, pdfY, pdfX+pdfW, pdfY+pdfH]),
+          AP: doc.context.obj({ N: apRef }),
+          F: PDFNumber.of(4),   // Print flag
+          OC: ocgRef,
+          Contents: PDFString.of('Gabarito MaskPDF'),
+        });
+        const annotRef = doc.context.nextRef();
+        doc.context.assign(annotRef, annotObj);
+        annotsArr.push(annotRef);
+      }
+
+      prog('Gerando PDF com Camadas…', `Página ${pn}`, 20 + (++i/entries.length)*70);
+    }
+
+    prog('Salvando…', '', 95);
+    dl(await doc.save(), 'estudo-camadas.pdf');
+    prog('', '', 100);
+    showToast('Exportado — abra o painel "Camadas" no leitor para alternar');
+    return;
+  }
+
+  /* ──────────────────────────────────────────
+     MODE 3 — MASKPDF INTERACTIVE
+     Stores the full mask JSON in the /Info
+     dictionary under the key MaskPDFData.
+     When this PDF is reopened in MaskPDF,
+     tryRestoreMasks() reads it back and
+     restores full click-to-toggle behavior.
+     In any other viewer it looks like the
+     original unmodified PDF.
+     ────────────────────────────────────────── */
+  if (exportMode === 'maskpdf') {
+    prog('Gerando PDF MaskPDF…', 'Embutindo metadados', 20);
+    const doc = await PDFDocument.load(pdfBytes);
+    doc.getInfoDict().set(
+      PDFName.of('MaskPDFData'),
+      PDFString.of(JSON.stringify(masks))
+    );
+    doc.setProducer('MaskPDF v2');
+    doc.setCreator('https://maskpdf');
+    prog('Salvando…', '', 80);
+    dl(await doc.save(), 'estudo-maskpdf.pdf');
+    prog('', '', 100);
+    showToast('PDF MaskPDF exportado — reabra aqui para toggle interativo');
+  }
+}
+</script>
+</body>
+</html>
